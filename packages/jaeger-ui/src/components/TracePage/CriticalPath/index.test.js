@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import TraceCriticalPath from './index';
+import { spanIDForWire, specToTrace } from '../../../model/test/materializer-otlp';
 import test1 from './testCases/test1';
 import test2 from './testCases/test2';
 import test3 from './testCases/test3';
@@ -111,5 +112,34 @@ describe('criticalPathForTrace error handling', () => {
     expect(sections.length).toBeGreaterThan(0);
     expect(errors).toHaveLength(1);
     expect(errors[0]).toContain(badRootSpan.spanID);
+  });
+});
+
+describe('criticalPathForTrace with a missing parent', () => {
+  // test2's tree, but the parent of span-X never arrived, so span-X is a root that still names a parent.
+  const orphanTrace = specToTrace({
+    traceID: '00000000000000000000000000000002',
+    serviceName: 'service1',
+    spans: [
+      { spanID: 'span-X', name: 'op1', parentSpanID: 'span-missing', startTime: 1, duration: 100 },
+      { spanID: 'span-A', name: 'op2', parentSpanID: 'span-X', startTime: 10, duration: 40 },
+      { spanID: 'span-C', name: 'op3', parentSpanID: 'span-X', startTime: 20, duration: 40 },
+    ],
+  });
+
+  it('computes the critical path of a tree whose root has a missing parent', () => {
+    expect(orphanTrace.rootSpans.map(span => span.spanID)).toEqual([spanIDForWire('span-X')]);
+    const { sections, failed } = TraceCriticalPath(orphanTrace);
+
+    expect(failed).toBe(false);
+    expect(sections).toStrictEqual(test2.criticalPathSections);
+  });
+
+  it('computes it for an orphan tree next to a complete one', () => {
+    const { sections } = TraceCriticalPath({
+      rootSpans: [...test1.trace.rootSpans, ...orphanTrace.rootSpans],
+    });
+
+    expect(sections).toStrictEqual([...test1.criticalPathSections, ...test2.criticalPathSections]);
   });
 });
