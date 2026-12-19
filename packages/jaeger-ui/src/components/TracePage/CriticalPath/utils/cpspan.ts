@@ -54,5 +54,9 @@ export function createCPSpanMap(rootSpan: IOtelSpan): Map<string, CPSpan> {
   };
 
   traverse(rootSpan);
+  // A root whose parent never arrived still names that parent. The tree starts here, so drop the
+  // link, or sanitizeOverFlowingChildren treats the root as the child of a dropped span and
+  // removes the whole tree.
+  spanMap.get(rootSpan.spanID)!.parentSpanID = undefined;
   return spanMap;
 }
